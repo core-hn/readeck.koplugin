@@ -924,10 +924,13 @@ function Readeck:authenticateWithLegacy(show_failure_message)
         return true
     end
 
-    Log:warn("Legacy authentication failed")
+    -- Readeck 0.23 removed POST /api/auth: the request is redirected to the
+    -- login page and no token is returned. OAuth (or an API token) is the
+    -- only way to authenticate on recent servers.
+    Log:warn("Legacy authentication failed (POST /api/auth is gone since Readeck 0.23)")
     if show_failure_message then
         UIManager:show(InfoMessage:new{
-            text = _("Could not login with username/password."),
+            text = _("Could not login with username/password.\n\nReadeck 0.23 and later no longer support this login method. Clear the username and password in the server settings and use OAuth, or enter an API token."),
         })
     end
     return false
@@ -1454,6 +1457,7 @@ function Readeck:getArticleList()
 
     local article_list = {}
     local processed_ids = {}  -- 跟踪已处理的文章ID，避免重复
+    local list_err = nil      -- first error met while fetching (list is then incomplete)
 
     -- 第一步：如果定义了优先标签且没有启用独占过滤，先获取优先文章
     if has_priority and not exclusive_filter then
@@ -1464,7 +1468,8 @@ function Readeck:getArticleList()
             if remaining <= 0 then break end
 
             local priority_filtering = "&labels=" .. priority_tag
-            local priority_articles = self:fetchArticlesLimited(priority_filtering, sorting, remaining)
+            local priority_articles, fetch_err = self:fetchArticlesLimited(priority_filtering, sorting, remaining)
+            list_err = list_err or fetch_err
 
             -- 将优先文章添加到列表中（避免重复）
             for _, article in ipairs(priority_articles) do
@@ -1480,7 +1485,8 @@ function Readeck:getArticleList()
     -- 第二步：如果还需要更多文章，获取剩余文章
     local remaining_needed = self.articles_per_sync - #article_list
     if remaining_needed > 0 then
-        local other_articles = self:fetchArticlesLimited(filtering, sorting, remaining_needed, processed_ids)
+        local other_articles, fetch_err = self:fetchArticlesLimited(filtering, sorting, remaining_needed, processed_ids)
+        list_err = list_err or fetch_err
 
         for _, article in ipairs(other_articles) do
             if #article_list >= self.articles_per_sync then
@@ -1493,7 +1499,7 @@ function Readeck:getArticleList()
         end
     end
 
-    return article_list
+    return article_list, list_err
 end
 
 -- 辅助函数：获取有限数量的文章
@@ -1519,12 +1525,13 @@ function Readeck:fetchArticlesLimited(filtering, sorting, max_count, exclude_ids
             break
         elseif err == "auth_pending" then
             Log:info("OAuth authorization started while requesting article list")
-            return article_list
+            return article_list, "auth_pending"
         elseif err or articles_json == nil then
             Log:warn("Download at offset", offset, "failed with", err, code)
             UIManager:show(InfoMessage:new{
                 text = _("Requesting article list failed."), })
-            return article_list
+            -- Report the failure: a partial list must never drive local deletions.
+            return article_list, err or "empty_response"
         end
 
         -- 应用忽略标签过滤器
@@ -1863,8 +1870,15 @@ function Readeck:synchronize()
                     failed_count = failed_count + 1
                 end
             end
-            -- synchronize remote deletions
-            deleted_count = deleted_count + self:processRemoteDeletes(remote_article_ids)
+            -- synchronize remote deletions, only from a complete article list:
+            -- after a network/auth/server error the list may be empty or partial,
+            -- and every missing article would be deleted locally with its
+            -- sidecar (highlights included).
+            if list_err then
+                Log:warn("Article list incomplete (", list_err, "), skipping remote deletions")
+            else
+                deleted_count = deleted_count + self:processRemoteDeletes(remote_article_ids)
+            end
 
             local msg
             if failed_count ~= 0 then
@@ -1896,7 +1910,8 @@ function Readeck:processRemoteDeletes(remote_article_ids)
         if entry ~= "." and entry ~= ".." then
             local entry_path = self.directory .. "/" .. entry
             local id = self:getArticleID(entry_path)
-            if not remote_article_ids[ id ] then
+            -- Files without a Readeck id are not ours: never delete them.
+            if id and not remote_article_ids[ id ] then
                 Log:debug("Deleting local file (deleted on server):", entry_path)
                 self:deleteLocalArticle(entry_path)
                 deleted_count = deleted_count + 1
@@ -2245,12 +2260,12 @@ Username/password is kept as fallback for older servers.]]), BD.dirpath(DataStor
             },
             {
                 text = self.username,
-                hint = _("Username (legacy fallback)")
+                hint = _("Username (legacy, Readeck < 0.23 only)")
             },
             {
                 text = self.password,
                 text_type = "password",
-                hint = _("Password (legacy fallback)")
+                hint = _("Password (legacy, Readeck < 0.23 only)")
             },
         },
         buttons = {
@@ -2520,6 +2535,13 @@ local function _epub_get_html(epub_path)
     if not html_path then return nil end
     local html = _epub_read_inner(epub_path, html_path)
     if html then
+        -- Readeck 0.23+ inserts footnote references for annotation notes,
+        -- e.g. <a id="noteref1" href="#note1" epub:type="noteref">1</a>,
+        -- inside the paragraph text. They are not part of the server-side
+        -- article text, so their digits must not count in offsets. Empty
+        -- the anchor but keep the element: crengine still splits text
+        -- nodes around it, so text()[N] indexes stay aligned.
+        html = html:gsub('(<a%s[^>]*epub:type="noteref"[^>]*>).-(</a>)', "%1%2")
         _epub_html_cache[epub_path] = html
     end
     return html

@@ -1,11 +1,13 @@
 <div align="center">
 
-# ⚠️ This fork is dedicated to 	readeck 0.22.2
+# ⚠️ This fork is dedicated to readeck 0.23.6
 
 >>>
 ### What's new ?
 
 Readeck 0.22.2 embeds new highlights (with "note", transparent color, and.... New xHTML parsing). So we got this fixed.
+**Readeck 0.23.6**: the username/password login (`POST /api/auth`) no longer exists on the server — use OAuth or an API token. Highlight export now ignores the footnote references (`noteref`) that Readeck 0.23 inserts in EPUBs for annotation notes, which used to shift offsets by one character per note.
+Safety: remote deletions are skipped when the article list could not be fetched completely (network/auth/server error), so a server outage can no longer wipe local articles and their highlights.
 Btw we brought some news to make this plugin awesome again : "Readeck retrieval" is now "Readeck sync-it better !" and it sends highlights from all articles to your server.
 *Made with Claude Sonnet 4.6*
 >>>
@@ -75,7 +77,7 @@ To use this plugin, you need:
 
    * **OAuth (Device Flow)** (recommended for convenience), or
    * **API Token**, or
-   * **Username / Password** (legacy fallback; used to obtain an access token)
+   * **Username / Password** (legacy fallback, **Readeck < 0.23 only**: the `/api/auth` endpoint was removed in 0.23)
 4. Set a dedicated **Download folder**
 5. (Optional) Configure:
 
