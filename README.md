@@ -55,7 +55,7 @@ This is a cozy project, and I hope it can remain one — with the community’s 
 * 📝 **Review → Tags**: Write comma-separated tags in the **Review** field and send them back to Readeck as labels.
 * 🗒️ **Review → Bookmark note** (Readeck ≥ 0.23): send the review written in the book status page (where you rate with stars) as the Readeck bookmark note. An existing note on Readeck is kept (the review is appended, then updated in place when you edit it). Exclusive with Review → Tags. **Readeck → Send review to Readeck** sends it right away for the open article and tells you what happened.
 * ⭐ **Star / Like Sync**: Optionally mark entries as liked on Readeck based on your KOReader star rating threshold, and/or label entries with their star rating (e.g. `3-star`).
-* 🖍️ **Highlight Export**: Export KOReader highlights to Readeck as annotations (with overlap detection to avoid duplicates).
+* 🖍️ **Highlight Export**: Export KOReader highlights to Readeck as annotations (with overlap detection to avoid duplicates). The review written in the book status page is sent at the same time as the bookmark note (Readeck ≥ 0.23).
 
 ## 📥 Installation
 

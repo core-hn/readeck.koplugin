@@ -287,14 +287,15 @@ function Readeck:addToMainMenu(menu_items)
                         UIManager:show(info)
                         UIManager:forceRePaint()
                         UIManager:close(info)
-                        local s, e, sk = self:exportAllHighlights()
+                        local s, e, sk, rv = self:exportAllHighlights()
                         local parts = {}
+                        if rv and rv > 0 then table.insert(parts, T(_("Reviews sent as notes: %1"), rv)) end
                         if s and s > 0 then table.insert(parts, T(_("Exported: %1"), s)) end
                         if e and e > 0 then table.insert(parts, T(_("Failed: %1"), e)) end
                         if sk and sk > 0 then table.insert(parts, T(_("Skipped (overlap): %1"), sk)) end
                         local msg = #parts > 0
                             and T(_("Highlight export complete.\n%1"), table.concat(parts, "\n"))
-                            or _("No new highlights to export.")
+                            or _("No new highlights or reviews to export.")
                         UIManager:show(InfoMessage:new{ text = msg })
                     end)
                 end,
@@ -2116,6 +2117,18 @@ function Readeck:sendReviewAsNote(path, summary)
     return new_note and "sent" or "unchanged"
 end
 
+-- One line describing what happened to the review, or nil when there is nothing to say.
+function Readeck:reviewStatusLine(status)
+    if status == "sent" then
+        return _("Review: sent as bookmark note.")
+    elseif status == "unchanged" then
+        return _("Review: bookmark note already up to date.")
+    elseif status == "error" then
+        return _("Review: sending failed (Readeck 0.23 or later required).")
+    end
+    return nil
+end
+
 -- Manual action for the open document: uses the in-memory review, so it works
 -- even before KOReader has written the sidecar, and always reports the outcome.
 function Readeck:sendCurrentReview()
@@ -3365,11 +3378,18 @@ function Readeck:exportHighlights()
         return false
     end
 
+    -- The review (book status page) is sent along with the highlights,
+    -- as the bookmark note. Read in memory: no need for a flushed sidecar.
+    local review_line = self:reviewStatusLine(self:sendReviewAsNote(document.file,
+        self.ui.doc_settings and self.ui.doc_settings:readSetting("summary")))
+
     -- The highlights are in the annotation module of the reader UI.
     local annotations = self.ui.view.ui.annotation.annotations
 
     if not annotations or not next(annotations) then
-        UIManager:show(InfoMessage:new{ text = _("No highlights found in this document.") })
+        local text = _("No highlights found in this document.")
+        if review_line then text = text .. "\n" .. review_line end
+        UIManager:show(InfoMessage:new{ text = text })
         return
     end
 
@@ -3396,6 +3416,7 @@ function Readeck:exportHighlights()
     else
         message = _("Finished exporting highlights. No new highlights to export.")
     end
+    if review_line then message = message .. "\n" .. review_line end
     UIManager:show(InfoMessage:new{ text = message })
 end
 
@@ -3413,6 +3434,7 @@ function Readeck:exportAllHighlights()
     local total_error = 0
     local total_skipped = 0
     local articles_processed = 0
+    local reviews_sent = 0
 
     for entry in lfs.dir(self.directory) do
         if entry ~= "." and entry ~= ".." then
@@ -3422,6 +3444,10 @@ function Readeck:exportAllHighlights()
                 local article_id = self:getArticleID(entry_path)
                 if article_id then
                     local doc_settings = DocSettings:open(entry_path)
+                    -- Send the review as bookmark note along with the highlights
+                    if self:sendReviewAsNote(entry_path, doc_settings:readSetting("summary")) == "sent" then
+                        reviews_sent = reviews_sent + 1
+                    end
                     local annotations = doc_settings:readSetting("annotations")
                     -- Check there is at least one actual highlight (drawer field marks highlights)
                     local has_highlight = false
@@ -3448,8 +3474,9 @@ function Readeck:exportAllHighlights()
     end
 
     Log:info("Batch highlight export complete:", articles_processed, "articles processed,",
-             total_success, "exported,", total_error, "failed,", total_skipped, "skipped")
-    return total_success, total_error, total_skipped
+             total_success, "exported,", total_error, "failed,", total_skipped, "skipped,",
+             reviews_sent, "reviews sent")
+    return total_success, total_error, total_skipped, reviews_sent
 end
 
 --[[
