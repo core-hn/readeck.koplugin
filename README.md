@@ -7,6 +7,7 @@
 
 Readeck 0.22.2 embeds new highlights (with "note", transparent color, and.... New xHTML parsing). So we got this fixed.
 **Readeck 0.23.6**: the username/password login (`POST /api/auth`) no longer exists on the server — use OAuth or an API token. Highlight export now ignores the footnote references (`noteref`) that Readeck 0.23 inserts in EPUBs for annotation notes, which used to shift offsets by one character per note.
+Fixed: Review → Tags and auto-tags crashed as soon as the text was not empty (`table.insert` received the extra count returned by `gsub`).
 Safety: remote deletions are skipped when the article list could not be fetched completely (network/auth/server error), so a server outage can no longer wipe local articles and their highlights.
 Btw we brought some news to make this plugin awesome again : "Readeck retrieval" is now "Readeck sync-it better !" and it sends highlights from all articles to your server.
 *Made with Claude Sonnet 4.6*
@@ -52,6 +53,7 @@ This is a cozy project, and I hope it can remain one — with the community’s 
 * 🧾 **History Cleanup**: Optionally remove finished/fully-read Readeck documents from KOReader history.
 * 🌐 **Add to Readeck (with Queue)**: Add links from KOReader; if offline, links are stored in a queue and retried next time you’re online.
 * 📝 **Review → Tags**: Write comma-separated tags in the **Review** field and send them back to Readeck as labels.
+* 🗒️ **Review → Bookmark note** (Readeck ≥ 0.23): send the review written in the book status page (where you rate with stars) as the Readeck bookmark note. An existing note on Readeck is kept (the review is appended, then updated in place when you edit it). Exclusive with Review → Tags. **Readeck → Send review to Readeck** sends it right away for the open article and tells you what happened.
 * ⭐ **Star / Like Sync**: Optionally mark entries as liked on Readeck based on your KOReader star rating threshold, and/or label entries with their star rating (e.g. `3-star`).
 * 🖍️ **Highlight Export**: Export KOReader highlights to Readeck as annotations (with overlap detection to avoid duplicates).
 

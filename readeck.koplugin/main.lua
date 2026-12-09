@@ -113,6 +113,8 @@ function Readeck:init()
     self.is_sync_remote_delete = false
     self.is_archiving_deleted = true
     self.send_review_as_tags = false
+    self.send_review_as_note = false
+    self.sent_review_notes = {}  -- bookmark id -> last review text sent as note
     self.filter_tag = ""
     self.sort_param = "-created"  -- default to most recent first
     self.ignore_tags = ""
@@ -168,6 +170,10 @@ function Readeck:init()
     if self.rd_settings.data.readeck.send_review_as_tags ~= nil then
         self.send_review_as_tags = self.rd_settings.data.readeck.send_review_as_tags
     end
+    if self.rd_settings.data.readeck.send_review_as_note ~= nil then
+        self.send_review_as_note = self.rd_settings.data.readeck.send_review_as_note
+    end
+    self.sent_review_notes = self.rd_settings.data.readeck.sent_review_notes or {}
     if self.rd_settings.data.readeck.is_delete_read ~= nil then
         self.is_delete_read = self.rd_settings.data.readeck.is_delete_read
     end
@@ -259,6 +265,15 @@ function Readeck:addToMainMenu(menu_items)
                 text = _("Export highlights to server"),
                 callback = function()
                     NetworkMgr:runWhenOnline(function() self:exportHighlights() end)
+                end,
+                enabled_func = function()
+                    return self.ui.document ~= nil
+                end,
+            },
+            {
+                text = _("Send review to Readeck"),
+                callback = function()
+                    NetworkMgr:runWhenOnline(function() self:sendCurrentReview() end)
                 end,
                 enabled_func = function()
                     return self.ui.document ~= nil
@@ -602,6 +617,20 @@ function Readeck:addToMainMenu(menu_items)
                         end,
                         callback = function()
                             self.send_review_as_tags = not self.send_review_as_tags
+                            if self.send_review_as_tags then self.send_review_as_note = false end
+                            self:saveSettings()
+                        end,
+                    },
+                    {
+                        text = _("Send review as bookmark note"),
+                        help_text = _("Send the review written in the book status page (where you rate with stars) as the Readeck bookmark note (Readeck 0.23 or later). An existing note on Readeck is kept: the review is added after it, and replaced there if you edit it later. Cannot be combined with 'Send review as tags'."),
+                        keep_menu_open = true,
+                        checked_func = function()
+                            return self.send_review_as_note or false
+                        end,
+                        callback = function()
+                            self.send_review_as_note = not self.send_review_as_note
+                            if self.send_review_as_note then self.send_review_as_tags = false end
                             self:saveSettings()
                         end,
                     },
@@ -1952,6 +1981,8 @@ function Readeck:processLocalFiles(mode)
                 if DocSettings:hasSidecarFile(entry_path) then
                     if self.send_review_as_tags then
                         self:addTags(entry_path)
+                    elseif self.send_review_as_note then
+                        self:sendReviewAsNote(entry_path)
                     end
                     local doc_settings = DocSettings:open(entry_path)
                     local summary = doc_settings:readSetting("summary")
@@ -2006,7 +2037,7 @@ function Readeck:addArticle(article_url)
     if self.auto_tags and self.auto_tags ~= "" then
         local tags = {}
         for tag in util.gsplit(self.auto_tags, "[,]+", false) do
-            table.insert(tags, tag:gsub("^%s*(.-)%s*$", "%1")) -- 去除前后空格
+            table.insert(tags, (tag:gsub("^%s*(.-)%s*$", "%1"))) -- trim; parentheses keep only the string (gsub also returns a count)
         end
         body.labels = tags
     end
@@ -2023,19 +2054,116 @@ function Readeck:addArticle(article_url)
     return self:callAPI("POST", "/api/bookmarks", headers, body_JSON, "")  -- 修改添加文章路径，添加 /api 前缀
 end
 
-function Readeck:addTags(path)
+-- Send the book-status review (summary.note) as the Readeck bookmark note.
+-- Never discards an existing Readeck note: the review is appended to it, and
+-- the previously sent review is replaced in place when it was edited.
+-- summary: optional in-memory summary table (open document); otherwise the
+-- sidecar on disk is read.
+-- Returns "sent", "unchanged", "empty", "no_id" or "error".
+function Readeck:sendReviewAsNote(path, summary)
+    local id = self:getArticleID(path)
+    if not id then return "no_id" end
+    if not summary then
+        summary = DocSettings:open(path):readSetting("summary")
+    end
+    local review = summary and summary.note
+    review = review and review:match("^%s*(.-)%s*$") or ""
+    if review == "" then
+        Log:debug("No review to send as note for", path)
+        return "empty"
+    end
+    if self.sent_review_notes[id] == review then
+        return "unchanged"
+    end
+
+    local bookmark, err = self:callAPI("GET", "/api/bookmarks/" .. id, nil, "", "", true)
+    if err or type(bookmark) ~= "table" then
+        Log:warn("Could not read bookmark before sending note", id, err or "")
+        return "error"
+    end
+    local remote = type(bookmark.note) == "string" and bookmark.note or ""
+    local previous = self.sent_review_notes[id]
+
+    local new_note
+    if remote:find(review, 1, true) then
+        new_note = nil  -- already there (sent before, or typed on Readeck)
+    elseif previous and previous ~= "" and remote:find(previous, 1, true) then
+        local s, e = remote:find(previous, 1, true)
+        new_note = remote:sub(1, s - 1) .. review .. remote:sub(e + 1)
+    elseif remote:match("^%s*$") then
+        new_note = review
+    else
+        new_note = remote:gsub("%s+$", "") .. "\n\n" .. review
+    end
+
+    if new_note then
+        local bodyJSON = JSON.encode({ note = new_note })
+        local headers = {
+            ["Content-type"] = "application/json",
+            ["Accept"] = "application/json, */*",
+            ["Content-Length"] = tostring(#bodyJSON),
+            ["Authorization"] = "Bearer " .. self.access_token,
+        }
+        local result = self:callAPI("PATCH", "/api/bookmarks/" .. id, headers, bodyJSON, "", true)
+        if not result then
+            Log:warn("Sending review as note failed for", id)
+            return "error"
+        end
+        Log:info("Review sent as bookmark note for", id)
+    end
+    self.sent_review_notes[id] = review
+    self:saveSettings()
+    return new_note and "sent" or "unchanged"
+end
+
+-- Manual action for the open document: uses the in-memory review, so it works
+-- even before KOReader has written the sidecar, and always reports the outcome.
+function Readeck:sendCurrentReview()
+    local document = self.ui.document
+    if not document then return end
+    local path = document.file
+    if not self:getArticleID(path) then
+        UIManager:show(InfoMessage:new{ text = _("This document is not a Readeck article.") })
+        return
+    end
+    if self:getBearerToken() == false then return end
+    local summary = self.ui.doc_settings and self.ui.doc_settings:readSetting("summary")
+    local review = summary and summary.note
+    if not review or review:match("^%s*$") then
+        UIManager:show(InfoMessage:new{
+            text = _("The review is empty.\n\nWrite it in the book status page and tap 'Save review'."),
+        })
+        return
+    end
+    local msg
+    if self.send_review_as_tags then
+        local ok = pcall(self.addTags, self, path, summary)
+        msg = ok and _("Review sent to Readeck as tags.") or _("Sending the review as tags failed.")
+    else
+        local status = self:sendReviewAsNote(path, summary)
+        if status == "sent" then
+            msg = _("Review sent to Readeck as bookmark note.")
+        elseif status == "unchanged" then
+            msg = _("The Readeck note is already up to date.")
+        else
+            msg = _("Sending the review failed. Check the connection and that the server runs Readeck 0.23 or later.")
+        end
+    end
+    UIManager:show(InfoMessage:new{ text = msg })
+end
+
+function Readeck:addTags(path, summary_override)
     Log:debug("Managing tags for article", path)
     local id = self:getArticleID(path)
     if id then
-        local doc_settings = DocSettings:open(path)
-        local summary = doc_settings:readSetting("summary")
+        local summary = summary_override or DocSettings:open(path):readSetting("summary")
         local tags_text = summary and summary.note
         if tags_text and tags_text ~= "" then
             Log:debug("Sending tags", tags_text, "for", path)
 
             local tags = {}
             for tag in util.gsplit(tags_text, "[,]+", false) do
-                table.insert(tags, tag:gsub("^%s*(.-)%s*$", "%1")) -- 去除前后空格
+                table.insert(tags, (tag:gsub("^%s*(.-)%s*$", "%1"))) -- trim; parentheses keep only the string (gsub also returns a count)
             end
 
             local body = {
@@ -2371,6 +2499,8 @@ function Readeck:saveSettings()
         is_sync_remote_delete = self.is_sync_remote_delete,
         articles_per_sync     = self.articles_per_sync,
         send_review_as_tags   = self.send_review_as_tags,
+        send_review_as_note   = self.send_review_as_note,
+        sent_review_notes     = self.sent_review_notes,
         remove_finished_from_history = self.remove_finished_from_history,
         remove_read_from_history = self.remove_read_from_history,
         download_queue        = self.download_queue,
