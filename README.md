@@ -49,7 +49,7 @@ This is a cozy project, and I hope it can remain one — with the community’s 
 * 🔄 **Sync & Download**: Download articles from your Readeck server to a dedicated folder on your KOReader device.
 * 🏷️ **Tag Filtering**: Only download articles with a specific tag, ignore articles with certain tags, and auto-add tags to newly created bookmarks.
 * ↕️ **Sorting**: Sort server articles by added/published date, duration, site name, or title.
-* 🗑️ **Smart Deletion / Archiving**: Optionally delete or archive finished/100%-read articles on the server, and clean up local files accordingly.
+* 🗑️ **Smart Deletion / Archiving**: Optionally delete or archive finished/100%-read articles on the server, and clean up local files accordingly. Before a local copy is removed, its highlights and review are exported; if anything fails (network, server, unconvertible highlight), the article is kept on the device.
 * 🧾 **History Cleanup**: Optionally remove finished/fully-read Readeck documents from KOReader history.
 * 🌐 **Add to Readeck (with Queue)**: Add links from KOReader; if offline, links are stored in a queue and retried next time you’re online.
 * 📝 **Review → Tags**: Write comma-separated tags in the **Review** field and send them back to Readeck as labels.

@@ -1990,7 +1990,7 @@ function Readeck:processLocalFiles(mode)
                     local status = summary and summary.status
                     local percent_finished = doc_settings:readSetting("percent_finished")
                     if status == "complete" or status == "abandoned" then
-                        if self.is_delete_finished then
+                        if self.is_delete_finished and self:exportBeforeRemoval(entry_path, doc_settings) then
                             -- If we're archiving, optionally also mark as fully read on the server.
                             -- "complete" typically implies finished reading; "abandoned" does not.
                             local mark_read_complete = (status == "complete") or (percent_finished == 1)
@@ -1998,7 +1998,7 @@ function Readeck:processLocalFiles(mode)
                             num_deleted = num_deleted + 1
                         end
                     elseif percent_finished == 1 then -- 100% read
-                        if self.is_delete_read then
+                        if self.is_delete_read and self:exportBeforeRemoval(entry_path, doc_settings) then
                             self:removeArticle(entry_path, true)
                             num_deleted = num_deleted + 1
                         end
@@ -2115,6 +2115,30 @@ function Readeck:sendReviewAsNote(path, summary)
     self.sent_review_notes[id] = review
     self:saveSettings()
     return new_note and "sent" or "unchanged"
+end
+
+-- Export the highlights and the review of an article before its local copy
+-- (and sidecar) is removed. Returns true only when everything reached Readeck.
+function Readeck:exportBeforeRemoval(path, doc_settings)
+    local id = self:getArticleID(path)
+    if not id then return false end
+    if self:sendReviewAsNote(path, doc_settings:readSetting("summary")) == "error" then
+        Log:warn("Keeping local article, review not sent:", path)
+        return false
+    end
+    local annotations = doc_settings:readSetting("annotations")
+    local has_highlight = false
+    for _, h in pairs(annotations or {}) do
+        if h.drawer then has_highlight = true; break end
+    end
+    if has_highlight then
+        local ok, e = self:exportHighlightsForArticle(id, annotations, path, true)
+        if not ok or (e and e > 0) then
+            Log:warn("Keeping local article, highlights not all exported:", path)
+            return false
+        end
+    end
+    return true
 end
 
 -- One line describing what happened to the review, or nil when there is nothing to say.
@@ -3318,6 +3342,12 @@ function Readeck:exportHighlightsForArticle(article_id, annotations, epub_path, 
     for _, h in pairs(annotations) do
         local local_highlight = _build_highlight_payload(h, epub_path)
 
+        if not local_highlight and h.drawer then
+            -- A real highlight whose position could not be resolved: report it,
+            -- so that callers never treat the article as fully exported.
+            error_count = error_count + 1
+            Log:warn("Highlight could not be converted, not exported:", h.text)
+        end
         if local_highlight then
             local is_overlapping = false
             for _, remote_h in ipairs(existing_highlights) do
