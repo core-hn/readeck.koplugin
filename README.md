@@ -52,8 +52,9 @@ This is a cozy project, and I hope it can remain one — with the community’s 
 * 🗑️ **Smart Deletion / Archiving**: Optionally delete or archive finished/100%-read articles on the server, and clean up local files accordingly. Before a local copy is removed, its highlights and review are exported; if anything fails (network, server, unconvertible highlight), the article is kept on the device.
 * 🧾 **History Cleanup**: Optionally remove finished/fully-read Readeck documents from KOReader history.
 * 🌐 **Add to Readeck (with Queue)**: Add links from KOReader; if offline, links are stored in a queue and retried next time you’re online.
-* 📝 **Review → Tags**: Write comma-separated tags in the **Review** field and send them back to Readeck as labels.
-* 🗒️ **Review → Bookmark note** (Readeck ≥ 0.23): send the review written in the book status page (where you rate with stars) as the Readeck bookmark note. An existing note on Readeck is kept (the review is appended, then updated in place when you edit it). Exclusive with Review → Tags. **Readeck → Send review to Readeck** sends it right away for the open article and tells you what happened.
+* 📝 **Review #hashtags → labels**: words starting with `#` in the **Review** field become Readeck labels (`#psychiatry`, `#grec_ancien` → `grec ancien`); the rest of the review becomes the bookmark note. A `#` glued to a word (URL anchor) is ignored. Labels are not sent again while unchanged, so a label removed on Readeck stays removed.
+* 🏷️ **Add labels to this article…**: type comma-separated labels while reading; they are added to the bookmark right away (existing labels are kept).
+* 🗒️ **Review → Bookmark note** (Readeck ≥ 0.23): send the review written in the book status page (where you rate with stars) as the Readeck bookmark note. An existing note on Readeck is kept (the review is appended, then updated in place when you edit it). With Review #hashtags → labels enabled, the hashtags are left out of the note. **Readeck → Send review to Readeck** sends it right away for the open article and tells you what happened.
 * ⭐ **Star / Like Sync**: Optionally mark entries as liked on Readeck based on your KOReader star rating threshold, and/or label entries with their star rating (e.g. `3-star`).
 * 🖍️ **Highlight Export**: Export KOReader highlights to Readeck as annotations (with overlap detection to avoid duplicates). The review written in the book status page is sent at the same time as the bookmark note (Readeck ≥ 0.23).
 
@@ -127,7 +128,7 @@ If you are offline:
 
 * The download directory should be exclusively used by the Readeck plugin; existing files in it may be deleted
 * Using an API token is more secure and reliable than username/password authentication
-* The **Send review as tags** option allows you to add tags while reading
+* **Readeck → Add labels to this article…** adds labels while reading; **#hashtags** in the review add them at the end of reading
 
 ## 🔧 Advanced Settings
 
@@ -156,9 +157,9 @@ If you are offline:
 * **“Like” entries in Readeck**: Mark entries as liked based on your KOReader star rating threshold
 * **Label entries in Readeck with their star rating**: Add labels like `1-star` … `5-star`
 
-### Review → Tags
+### Review #hashtags → labels
 
-* **Send review as tags**: Treat comma-separated content in the KOReader **Review** field as tags and send them to Readeck
+* **Review #hashtags → labels**: words starting with `#` in the KOReader **Review** field are sent to Readeck as labels (`_` stands for a space); the rest of the review is sent as the bookmark note. Before 0.23.6.2 the whole review was split at commas, which turned sentences into labels.
 
 ### History Management
 
