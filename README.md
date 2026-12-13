@@ -8,6 +8,7 @@
 Readeck 0.22.2 embeds new highlights (with "note", transparent color, and.... New xHTML parsing). So we got this fixed.
 **Readeck 0.23.6**: the username/password login (`POST /api/auth`) no longer exists on the server — use OAuth or an API token. Highlight export now ignores the footnote references (`noteref`) that Readeck 0.23 inserts in EPUBs for annotation notes, which used to shift offsets by one character per note.
 Fixed: Review → Tags and auto-tags crashed as soon as the text was not empty (`table.insert` received the extra count returned by `gsub`).
+Fixed: highlights exported at the wrong place, or not at all. KOReader counts characters inside one text node, Readeck inside the whole element: any paragraph with a link, italics or a paragraph number was shifted. Highlights are now located by their text (`readeckpositions.lua`), the text marked by the server is checked after each export, and what cannot be exported is reported as failed instead of skipped. Annotations misplaced by former versions are removed and exported again, as long as the article is still on the device.
 Safety: remote deletions are skipped when the article list could not be fetched completely (network/auth/server error), so a server outage can no longer wipe local articles and their highlights.
 Btw we brought some news to make this plugin awesome again : "Readeck retrieval" is now "Readeck sync-it better !" and it sends highlights from all articles to your server.
 *Made with Claude Sonnet 4.6*
@@ -56,7 +57,7 @@ This is a cozy project, and I hope it can remain one — with the community’s 
 * 🏷️ **Add labels to this article…**: type comma-separated labels while reading; they are added to the bookmark right away (existing labels are kept).
 * 🗒️ **Review → Bookmark note** (Readeck ≥ 0.23): send the review written in the book status page (where you rate with stars) as the Readeck bookmark note. An existing note on Readeck is kept (the review is appended, then updated in place when you edit it). With Review #hashtags → labels enabled, the hashtags are left out of the note. **Readeck → Send review to Readeck** sends it right away for the open article and tells you what happened.
 * ⭐ **Star / Like Sync**: Optionally mark entries as liked on Readeck based on your KOReader star rating threshold, and/or label entries with their star rating (e.g. `3-star`).
-* 🖍️ **Highlight Export**: Export KOReader highlights to Readeck as annotations (with overlap detection to avoid duplicates). The review written in the book status page is sent at the same time as the bookmark note (Readeck ≥ 0.23).
+* 🖍️ **Highlight Export**: Export KOReader highlights to Readeck as annotations (a highlight already marked on the server is not sent twice). The review written in the book status page is sent at the same time as the bookmark note (Readeck ≥ 0.23).
 
 ## 📥 Installation
 
@@ -122,7 +123,7 @@ If you are offline:
 
 1. Open a downloaded Readeck article in KOReader
 2. Go to **Main Menu > Readeck > Export highlights to server**
-3. Highlights will be uploaded to Readeck as annotations (duplicates are skipped if they overlap)
+3. Highlights will be uploaded to Readeck as annotations. Readeck does not accept overlapping annotations: a highlight partly covered by another one is reported as failed.
 
 ## ⚠️ Notes
 
